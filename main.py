@@ -30,9 +30,9 @@ import zadm_config as cfg
 import zadm_theme as themes
 
 # ---------------------------------------------------------------- 路径
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
-json_path = os.path.join(BASE_DIR, 'data', 'names.json')
-ICON_PATH = os.path.join(BASE_DIR, 'data', 'zadm.ico')
+# 统一由 zadm_config 决定：打包后 data/ 位于 exe 同级，而不是临时解包目录
+json_path = cfg.NAMES_PATH
+ICON_PATH = cfg.icon_path()
 DEFAULT_NAMES = ['张三', '李四', '王五', '赵六']
 
 # ---------------------------------------------------------------- 尺寸
@@ -543,15 +543,8 @@ class ZadmApp:
             return 1
 
     def load_names(self, initial=False):
-        """读取名单；文件不存在时写入默认名单，读取失败时沿用旧名单"""
-        names = None
-        try:
-            with open(json_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            if isinstance(data, list):
-                names = [str(n).strip() for n in data if str(n).strip()]
-        except (FileNotFoundError, json.JSONDecodeError, OSError):
-            names = None
+        """读取名单；文件缺失时写入默认名单，读取失败时沿用旧名单"""
+        names = cfg.load_names()
 
         if names is None:
             if not initial:
@@ -1224,6 +1217,7 @@ class ZadmApp:
 
 
 def main():
+    cfg.ensure_data_files()   # 首次运行/漏装时把内置数据补到 data/ 下
     root = t.Tk()
     ZadmApp(root)
     root.mainloop()

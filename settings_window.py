@@ -33,7 +33,7 @@ TITLE_FONT = ('华文中宋', 16, 'bold')
 BODY_FONT = ('微软雅黑', 10)
 SMALL_FONT = ('微软雅黑', 9)
 
-ICON_PATH = cfg.DATA_DIR + '/zadm.ico'
+ICON_PATH = cfg.icon_path()
 
 
 def _rgb(color):

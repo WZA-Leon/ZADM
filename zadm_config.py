@@ -13,11 +13,30 @@ import json
 import os
 import random
 import secrets
+import shutil
+import sys
 from datetime import datetime
 
 # ---------------------------------------------------------------- 路径
-BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+def _base_dir():
+    """程序根目录（data/ 的父目录）
+
+    用 PyInstaller 打包成 exe 后，__file__ 指向 %TEMP%\\_MEIxxxx 这样的临时解包
+    目录，程序退出就删除，配置和历史写进去等于没写。所以冻结运行时一律以 exe
+    所在目录为根目录，保证 data/ 始终和 exe 同级。
+    """
+    if getattr(sys, 'frozen', False):
+        return os.path.dirname(os.path.abspath(sys.executable))
+    return os.path.dirname(os.path.abspath(__file__))
+
+
+BASE_DIR = _base_dir()
+# 内置只读资源目录：打包后是 PyInstaller 的解包目录，开发运行时与 BASE_DIR 相同
+BUNDLE_DIR = getattr(sys, '_MEIPASS', BASE_DIR)
+
 DATA_DIR = os.path.join(BASE_DIR, 'data')
+BUNDLE_DATA_DIR = os.path.join(BUNDLE_DIR, 'data')
+
 NAMES_PATH = os.path.join(DATA_DIR, 'names.json')
 SETTINGS_PATH = os.path.join(DATA_DIR, 'settings.json')
 HISTORY_PATH = os.path.join(DATA_DIR, 'history.json')
@@ -50,12 +69,50 @@ def _ensure_data_dir():
         pass
 
 
-def _read_json(path, default):
-    try:
-        with open(path, 'r', encoding='utf-8') as f:
-            return json.load(f)
-    except (OSError, json.JSONDecodeError, ValueError):
-        return default
+def _bundle_path(name):
+    """内置只读资源的路径（打包后位于解包目录）"""
+    return os.path.join(BUNDLE_DATA_DIR, name)
+
+
+def icon_path():
+    """图标路径：优先 data/ 下的副本，缺失时回退到内置副本"""
+    local = os.path.join(DATA_DIR, 'zadm.ico')
+    if os.path.exists(local):
+        return local
+    bundled = _bundle_path('zadm.ico')
+    return bundled if os.path.exists(bundled) else local
+
+
+def ensure_data_files():
+    """把内置的默认数据补到 data/ 下
+
+    只补缺失的文件，不覆盖用户已有数据。打包后 data/ 在 exe 同级，
+    安装包漏装、首次运行或 data/ 被清空时都能自动补齐。
+    """
+    _ensure_data_dir()
+    for name in ('names.json', 'settings.json', 'history.json'):
+        target = os.path.join(DATA_DIR, name)
+        source = _bundle_path(name)
+        if os.path.exists(target) or not os.path.exists(source):
+            continue
+        if os.path.abspath(source) == os.path.abspath(target):
+            continue
+        try:
+            shutil.copyfile(source, target)
+        except OSError:
+            pass
+
+
+def _read_json(path, default, fallback_path=None):
+    """读 JSON；文件缺失或损坏时尝试内置默认副本，最后返回 default"""
+    candidates = [path] if fallback_path is None else [path, fallback_path]
+    for candidate in candidates:
+        try:
+            with open(candidate, 'r', encoding='utf-8') as f:
+                return json.load(f)
+        except (OSError, json.JSONDecodeError, ValueError):
+            continue
+    return default
 
 
 def _write_json(path, data):
@@ -122,7 +179,7 @@ def _normalize_settings(raw):
 
 
 def load_settings():
-    return _normalize_settings(_read_json(SETTINGS_PATH, {}))
+    return _normalize_settings(_read_json(SETTINGS_PATH, {}, _bundle_path('settings.json')))
 
 
 def save_settings(settings):
@@ -163,9 +220,18 @@ def verify_password(settings, password):
     return secrets.compare_digest(_hash_password(password, salt), expected)
 
 
+# ---------------------------------------------------------------- 名单
+def load_names():
+    """读取名单；文件缺失时回退到内置默认名单，全部不可用时返回 None"""
+    data = _read_json(NAMES_PATH, None, _bundle_path('names.json'))
+    if isinstance(data, list):
+        return [str(n).strip() for n in data if str(n).strip()]
+    return None
+
+
 # ---------------------------------------------------------------- 历史记录
 def load_history():
-    data = _read_json(HISTORY_PATH, [])
+    data = _read_json(HISTORY_PATH, [], _bundle_path('history.json'))
     entries = []
     if not isinstance(data, list):
         return entries

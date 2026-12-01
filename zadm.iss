@@ -41,14 +41,15 @@ WizardStyle=modern dynamic windows11
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
-Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
+; Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
 [Files]
 Source: "E:\ZADM\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-Source: "E:\ZADM\data\*"; DestDir: "{app}"; Flags: ignoreversion
+; data 目录必须装到 {app}\data，exe 会按 exe 同级的 data\ 读取名单/设置/历史
+Source: "E:\ZADM\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "settings.json,history.json,*.tmp"
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
 
 [Icons]
