@@ -1,0 +1,16 @@
+{
+  "draw_count": 1,
+  "roll_interval": 40,
+  "bag_mode": true,
+  "auto_balance": true,
+  "balance_strength": 1.0,
+  "password_hash": "",
+  "password_salt": "",
+  "password_protected": true,
+  "manual_probs": {},
+  "theme": "default",
+  "name_font_size": 64,
+  "fullscreen": false,
+  "minimize_to_tray": true,
+  "float_window": true
+}

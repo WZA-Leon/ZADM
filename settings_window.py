@@ -1231,10 +1231,6 @@ def open_settings(app, tab='general'):
     except Exception:                      # noqa: BLE001
         pass
     _window = win
+    # 设置窗口走默认层叠：只用 lift 提到最前，不占用“始终置顶”
     win.lift()
     win.focus_force()
-    try:
-        win.attributes('-topmost', True)
-        win.after(320, lambda: win.attributes('-topmost', False))
-    except tk.TclError:
-        pass
