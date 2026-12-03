@@ -3,7 +3,7 @@
 ; Non-commercial use only.
 
 #define MyAppName "ZADM"
-#define MyAppVersion "2.1"
+#define MyAppVersion "2.2"
 #define MyAppPublisher "魏子昂软件工作室"
 #define MyAppURL "https://www.wza-leon.top"
 #define MyAppExeName "main.exe"
@@ -51,9 +51,9 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 Name: "{app}\data"
 
 [Files]
-Source: "E:\ZADM\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "E:\ZADM\dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 ; 注意：DestDir 必须是 "{app}\data"（不能写成 "{app}"），否则 JSON 会散落到安装根目录
-Source: "E:\ZADM\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "settings.json,history.json,*.tmp"
+Source: "E:\ZADM\data"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "*.tmp,*.json"
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
 
 [Icons]
