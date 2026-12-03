@@ -10,6 +10,7 @@
 import tkinter as tk
 from tkinter import messagebox
 
+import name_manager
 import zadm_config as cfg
 import zadm_theme as themes
 
@@ -283,7 +284,8 @@ class SettingsWindow:
 
         tabbar = tk.Frame(m, bg=BG)
         tabbar.pack(fill=tk.X, padx=20)
-        for key, text in (('general', '抽选设置'), ('prob', '概率设置'),
+        for key, text in (('general', '抽选设置'), ('names', '名单管理'),
+                          ('prob', '概率设置'),
                           ('manual', '特定人物概率'), ('appearance', '外观主题'),
                           ('security', '安全')):
             btn = tk.Button(tabbar, text=text, font=BODY_FONT, bd=0,
@@ -294,10 +296,21 @@ class SettingsWindow:
             btn.pack(side=tk.LEFT, padx=(0, 8))
             self.tab_buttons[key] = btn
 
-        self.body = tk.Frame(m, bg=BG)
-        self.body.pack(fill=tk.BOTH, expand=True, padx=20, pady=(10, 0))
+        body_wrap = tk.Frame(m, bg=BG)
+        body_wrap.pack(fill=tk.BOTH, expand=True, padx=20, pady=(10, 0))
+        self.body_canvas = tk.Canvas(body_wrap, bg=BG, highlightthickness=0, bd=0)
+        self.body_scroll = tk.Scrollbar(body_wrap, orient=tk.VERTICAL,
+                                        command=self.body_canvas.yview)
+        self.body_canvas.configure(yscrollcommand=self.body_scroll.set)
+        self.body_canvas.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+        self.body = tk.Frame(self.body_canvas, bg=BG)
+        self._body_window = self.body_canvas.create_window(
+            (0, 0), window=self.body, anchor='nw')
+        self.body.bind('<Configure>', self._on_body_configure)
+        self.body_canvas.bind('<Configure>', self._on_canvas_configure)
 
         self.tabs['general'] = self._build_general(self.body)
+        self.tabs['names'] = self._build_names(self.body)
         self.tabs['prob'] = self._build_probability(self.body)
         self.tabs['manual'] = self._build_manual(self.body)
         self.tabs['appearance'] = self._build_appearance(self.body)
@@ -313,6 +326,49 @@ class SettingsWindow:
         self.tip_label = tk.Label(footer, text='', bg=BG, fg=GREEN, font=SMALL_FONT)
         self.tip_label.pack(side=tk.RIGHT)
 
+    def _on_body_configure(self, event=None):
+        try:
+            self.body_canvas.configure(scrollregion=self.body_canvas.bbox('all'))
+        except tk.TclError:
+            pass
+        self._sync_scrollbar()
+
+    def _on_canvas_configure(self, event):
+        try:
+            self.body_canvas.itemconfigure(self._body_window, width=event.width)
+        except tk.TclError:
+            pass
+        self._sync_scrollbar()
+
+    def _sync_scrollbar(self):
+        """内容装得下就藏起滚动条，装不下才显示"""
+        try:
+            need = self.body.winfo_reqheight() > self.body_canvas.winfo_height() + 1
+            if need:
+                self.body_scroll.pack(side=tk.RIGHT, fill=tk.Y)
+            else:
+                self.body_scroll.pack_forget()
+                self.body_canvas.yview_moveto(0.0)
+        except tk.TclError:
+            pass
+
+    def _bind_wheel(self, widget):
+        """给页签内的所有控件挂上滚轮，避免鼠标在标签上时滚不动"""
+        try:
+            widget.bind('<MouseWheel>', self._on_wheel, add='+')
+            for child in widget.winfo_children():
+                self._bind_wheel(child)
+        except tk.TclError:
+            pass
+
+    def _on_wheel(self, event):
+        try:
+            if not self.body_scroll.winfo_ismapped():
+                return
+            self.body_canvas.yview_scroll(int(-event.delta / 120) or -1, 'units')
+        except tk.TclError:
+            pass
+
     def select_tab(self, key):
         for k, frame in self.tabs.items():
             if k == key:
@@ -326,7 +382,17 @@ class SettingsWindow:
             else:
                 btn.configure(bg=DIM, fg=MUTED, font=BODY_FONT)
         self.current_tab = key
-        if key == 'prob':
+        frame = self.tabs.get(key)
+        if frame is not None:
+            self._bind_wheel(frame)
+            try:
+                self.body_canvas.yview_moveto(0.0)
+            except tk.TclError:
+                pass
+        self._sync_scrollbar()
+        if key == 'names':
+            self._refresh_name_list()
+        elif key == 'prob':
             self._refresh_stats()
         elif key == 'appearance':
             self._refresh_theme_buttons()
@@ -409,14 +475,16 @@ class SettingsWindow:
         max_count = max(1, min(cfg.MAX_DRAW, len(self.names) or 1))
         self.var_count = tk.StringVar(value=str(min(int(self.settings.get('draw_count', 1)),
                                                    max_count)))
-        tk.Spinbox(row, from_=1, to=max_count, width=4, textvariable=self.var_count,
-                   font=BODY_FONT, bg=FIELD, fg=TEXT, bd=0, relief=tk.FLAT,
-                   highlightthickness=1, highlightbackground=BORDER,
-                   justify=tk.CENTER, buttonbackground=FIELD).pack(side=tk.LEFT,
-                                                                   padx=(12, 8),
-                                                                   ipady=2)
-        tk.Label(row, text='人（名单共 %d 人，主界面也可直接调整）' % len(self.names),
-                 bg=PANEL, fg=MUTED, font=SMALL_FONT).pack(side=tk.LEFT)
+        self.count_spin = tk.Spinbox(
+            row, from_=1, to=max_count, width=4, textvariable=self.var_count,
+            font=BODY_FONT, bg=FIELD, fg=TEXT, bd=0, relief=tk.FLAT,
+            highlightthickness=1, highlightbackground=BORDER,
+            justify=tk.CENTER, buttonbackground=FIELD)
+        self.count_spin.pack(side=tk.LEFT, padx=(12, 8), ipady=2)
+        self.general_names_label = tk.Label(
+            row, text='人（名单共 %d 人，主界面也可直接调整）' % len(self.names),
+            bg=PANEL, fg=MUTED, font=SMALL_FONT)
+        self.general_names_label.pack(side=tk.LEFT)
 
         tk.Label(card, text='姓名滚动频率', bg=PANEL, fg=TEXT, font=BODY_FONT).pack(
             anchor=tk.W, padx=14, pady=(4, 0))
@@ -456,6 +524,81 @@ class SettingsWindow:
             pass
 
     # ---------------- 概率设置 ----------------
+    # ---------------- 名单管理（完整版，内嵌） ----------------
+    def _build_names(self, master):
+        frame = tk.Frame(master, bg=BG)
+        self.names_panel = name_manager.NameManagerPanel(
+            frame, cfg.NAMES_PATH, on_change=self._on_names_changed)
+        self.names_panel.pack(fill=tk.BOTH, expand=True)
+        return frame
+
+    def _on_names_changed(self, names):
+        """内嵌名单面板增删后回调：同步人数上限、依赖页签与主界面"""
+        self.names = list(names or [])
+        self._sync_names_dependents()
+
+    def _sync_names_dependents(self):
+        """名单变化后同步人数上限、主界面与两个依赖名单的页签"""
+        total = len(self.names)
+        limit = max(1, min(cfg.MAX_DRAW, total or 1))
+        try:
+            self.count_spin.configure(to=limit)
+        except (tk.TclError, AttributeError):
+            pass
+        try:
+            current = int(self.var_count.get())
+        except (tk.TclError, ValueError):
+            current = 1
+        if current > limit:
+            try:
+                self.var_count.set(str(limit))
+            except tk.TclError:
+                pass
+        label = getattr(self, 'general_names_label', None)
+        if label is not None:
+            try:
+                label.configure(text='人（名单共 %d 人，主界面也可直接调整）' % total)
+            except tk.TclError:
+                pass
+        self._rebuild_tab('prob', self._build_probability)
+        self._rebuild_tab('manual', self._build_manual)
+        try:
+            self.app.reload_names()
+        except Exception as exc:            # noqa: BLE001 - 主界面同步失败不能拖垮设置
+            print('[warn] 同步主界面名单失败：%s' % exc)
+
+    def _rebuild_tab(self, key, builder):
+        """重建某个页签（名单变化后概率/手动页需要按新名单重算）"""
+        old = self.tabs.get(key)
+        container = getattr(old, 'master', None) or self.body
+        try:
+            if old is not None:
+                old.destroy()
+        except tk.TclError:
+            pass
+        frame = builder(container)
+        self.tabs[key] = frame
+        if self.current_tab == key:
+            try:
+                frame.pack(fill=tk.BOTH, expand=True)
+            except tk.TclError:
+                pass
+        else:
+            try:
+                frame.pack_forget()
+            except tk.TclError:
+                pass
+
+    def _refresh_name_list(self):
+        """切到名单页时刷新一次（面板自己会重新读取磁盘）"""
+        panel = getattr(self, 'names_panel', None)
+        if panel is None:
+            return
+        try:
+            panel.refresh_list()
+        except Exception as exc:            # noqa: BLE001
+            print('[warn] 刷新名单列表失败：%s' % exc)
+
     def _build_probability(self, master):
         frame = tk.Frame(master, bg=BG)
         card = self._panel(frame, '自动均衡概率',
@@ -560,7 +703,11 @@ class SettingsWindow:
     def _build_manual(self, master):
         frame = tk.Frame(master, bg=BG)
         self.manual_frame = frame
-        self._render_manual_lock()
+        # 名单变化会重建本页：已解锁时直接回到编辑态，别又显示成锁定
+        if getattr(self, 'manual_unlocked', False):
+            self._render_manual_editor()
+        else:
+            self._render_manual_lock()
         return frame
 
     def _render_manual_lock(self):
@@ -769,6 +916,34 @@ class SettingsWindow:
     # ---------------- 外观主题 ----------------
     def _build_appearance(self, master):
         frame = tk.Frame(master, bg=BG)
+
+        # 窗口与点名显示
+        win_card = self._panel(
+            frame, '窗口与点名显示',
+            '字号拖动时主界面会立即预览，点“保存并生效”或关闭窗口后写入配置。')
+        tk.Label(win_card, text='点名字号', bg=PANEL, fg=TEXT,
+                 font=BODY_FONT).pack(anchor=tk.W, padx=14, pady=(2, 0))
+        self.var_name_font = tk.IntVar(
+            value=self._clamp_name_font(self.settings.get('name_font_size', 64)))
+        self._slider(win_card, self.var_name_font, cfg.MIN_NAME_FONT,
+                     cfg.MAX_NAME_FONT, '像素（越大字越大）')
+        self.var_name_font.trace_add('write', self._on_name_font_change)
+
+        self.var_fullscreen = tk.BooleanVar(
+            value=bool(self.settings.get('fullscreen', False)))
+        self._check(win_card, '启动时全屏（运行中可用 F11 切换、Esc 退出全屏）',
+                    self.var_fullscreen).pack(fill=tk.X, pady=(2, 6))
+
+        self.var_minimize_tray = tk.BooleanVar(
+            value=bool(self.settings.get('minimize_to_tray', True)))
+        self._check(win_card, '关闭窗口时最小化到系统托盘（托盘菜单里可真正退出）',
+                    self.var_minimize_tray).pack(fill=tk.X, pady=(0, 6))
+
+        self.var_float_window = tk.BooleanVar(
+            value=bool(self.settings.get('float_window', True)))
+        self._check(win_card, '显示桌面浮窗按钮（48×48，左键打开快捷点名）',
+                    self.var_float_window).pack(fill=tk.X, pady=(0, 12))
+
         card = self._panel(frame, '界面主题',
                            '点击“使用”立即切换主题；如果正在抽选，会在下一轮开始时生效。')
         self.theme_rows = {}
@@ -799,6 +974,27 @@ class SettingsWindow:
             self.theme_rows[theme['id']] = (row, btn)
         self._refresh_theme_buttons()
         return frame
+
+    def _clamp_name_font(self, value):
+        """把点名字号夹到配置允许的区间"""
+        try:
+            size = int(value)
+        except (TypeError, ValueError):
+            size = 64
+        return max(cfg.MIN_NAME_FONT, min(cfg.MAX_NAME_FONT, size))
+
+    def _on_name_font_change(self, *_args):
+        """字号滑块变化：实时预览到主界面（只改内存，不写盘）"""
+        try:
+            size = self._clamp_name_font(self.var_name_font.get())
+        except (tk.TclError, ValueError):
+            return
+        preview = getattr(self.app, 'preview_name_font_size', None)
+        if callable(preview):
+            try:
+                preview(size)
+            except Exception as exc:       # noqa: BLE001 - 预览失败不能影响保存
+                print('[warn] 字号预览失败：%s' % exc)
 
     def _refresh_theme_buttons(self):
         current = self.settings.get('theme', 'default')
@@ -928,8 +1124,36 @@ class SettingsWindow:
         except (tk.TclError, ValueError):
             pass
 
+        # 窗口与点名显示（控件缺失时保持原值，不影响旧流程）
+        try:
+            self.settings['name_font_size'] = self._clamp_name_font(
+                self.var_name_font.get())
+        except (tk.TclError, ValueError, AttributeError):
+            pass
+        for key, var_name in (('fullscreen', 'var_fullscreen'),
+                              ('minimize_to_tray', 'var_minimize_tray'),
+                              ('float_window', 'var_float_window')):
+            var = getattr(self, var_name, None)
+            if var is None:
+                continue
+            try:
+                self.settings[key] = bool(var.get())
+            except (tk.TclError, ValueError):
+                pass
+
     def save_and_apply(self, notify=False):
         self.collect()
+        # 名单面板是即时保存的，这里只需把内存名单与主界面再对齐一次
+        names_ok = True
+        try:
+            panel = getattr(self, 'names_panel', None)
+            if panel is not None:
+                self.names = list(panel.names)
+                if hasattr(self.app, 'reload_names'):
+                    self.app.reload_names()
+        except Exception as exc:           # noqa: BLE001 - 名单同步失败不阻断其余设置
+            print('[warn] 同步名单失败：%s' % exc)
+            names_ok = False
         cfg.save_settings(self.settings)
         if hasattr(self.app, 'apply_settings'):
             self.app.apply_settings()
@@ -938,7 +1162,7 @@ class SettingsWindow:
             self._refresh_manual_probs()
         self._refresh_theme_buttons()
         self._refresh_security_state()
-        self._tip('已保存并生效')
+        self._tip('已保存并生效' if names_ok else '设置已保存，但名单未更新')
         if notify:
             messagebox.showinfo('已保存', '设置已保存并生效。', parent=self.master)
 
@@ -960,6 +1184,12 @@ class SettingsWindow:
             self.save_and_apply()
         except tk.TclError:
             pass
+        panel = getattr(self, 'names_panel', None)
+        if panel is not None:
+            try:
+                panel.stop()
+            except Exception:              # noqa: BLE001
+                pass
         try:
             self.master.destroy()
         except tk.TclError:
@@ -970,11 +1200,15 @@ class SettingsWindow:
 _window = None
 
 
-def open_settings(app):
-    """打开设置窗口（密码校验通过后才创建）"""
+def open_settings(app, tab='general'):
+    """打开设置窗口（密码校验通过后才创建）；tab 指定初始页签"""
     global _window
     try:
         if _window is not None and _window.winfo_exists():
+            try:
+                _window.settings_panel.select_tab(tab)
+            except Exception:              # noqa: BLE001
+                pass
             _window.lift()
             _window.focus_force()
             return
@@ -990,7 +1224,13 @@ def open_settings(app):
         win.iconbitmap(ICON_PATH)
     except Exception:
         pass
-    win.settings_panel = SettingsWindow(win, app)
+    panel = SettingsWindow(win, app)
+    win.settings_panel = panel
+    try:
+        panel.select_tab(tab)
+    except Exception:                      # noqa: BLE001
+        pass
+    _window = win
     win.lift()
     win.focus_force()
     try:
@@ -998,4 +1238,3 @@ def open_settings(app):
         win.after(320, lambda: win.attributes('-topmost', False))
     except tk.TclError:
         pass
-    _window = win

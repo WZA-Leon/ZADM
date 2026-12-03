@@ -11,3 +11,4 @@ len/
 *.cmd
 .vscode/
 runtime/
+.dsh-progress/

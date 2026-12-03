@@ -47,6 +47,10 @@ MANUAL_PASSWORD = 'tr520'
 MAX_DRAW = 10          # 每轮最多抽取人数
 HISTORY_LIMIT = 5000   # 历史最多保留的记录条数
 
+# 点名姓名字号范围（设置界面可调）
+MIN_NAME_FONT = 24
+MAX_NAME_FONT = 120
+
 DEFAULT_SETTINGS = {
     'draw_count': 1,          # 每轮抽取人数
     'roll_interval': 45,      # 姓名滚动间隔（毫秒），越小越快
@@ -58,6 +62,10 @@ DEFAULT_SETTINGS = {
     'password_protected': True,   # 是否启用设置界面密码
     'manual_probs': {},       # 特定人物概率（百分比，覆盖均衡/平均）
     'theme': 'default',       # 界面主题：default / circuit / sakura / minimal
+    'name_font_size': 64,     # 点名区域姓名字号（主界面会按格子大小自动收敛）
+    'fullscreen': False,      # 启动时是否全屏
+    'minimize_to_tray': True,  # 关闭窗口时最小化到系统托盘而非退出
+    'float_window': True,     # 是否显示桌面浮窗
 }
 
 
@@ -164,6 +172,11 @@ def _normalize_settings(raw):
     s['password_salt'] = str(raw.get('password_salt') or '')
     s['password_protected'] = bool(raw.get('password_protected', True))
     s['theme'] = str(raw.get('theme') or 'default')
+    s['name_font_size'] = clamp(raw.get('name_font_size', 64),
+                                MIN_NAME_FONT, MAX_NAME_FONT, 64)
+    s['fullscreen'] = bool(raw.get('fullscreen', False))
+    s['minimize_to_tray'] = bool(raw.get('minimize_to_tray', True))
+    s['float_window'] = bool(raw.get('float_window', True))
     probs = {}
     manual = raw.get('manual_probs')
     if isinstance(manual, dict):
@@ -230,6 +243,26 @@ def load_names():
 
 
 # ---------------------------------------------------------------- 历史记录
+def clean_names(items):
+    """去掉空白项与重复项，保持原顺序"""
+    cleaned = []
+    seen = set()
+    for item in items or []:
+        name = str(item).strip()
+        if name and name not in seen:
+            seen.add(name)
+            cleaned.append(name)
+    return cleaned
+
+
+def save_names(names):
+    """保存名单（设置界面“名单管理”用）；返回写入后的名单，失败返回 None"""
+    cleaned = clean_names(names)
+    if _write_json(NAMES_PATH, cleaned):
+        return cleaned
+    return None
+
+
 def load_history():
     data = _read_json(HISTORY_PATH, [], _bundle_path('history.json'))
     entries = []

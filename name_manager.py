@@ -1,10 +1,13 @@
-# -*- coding: utf-8 -*-
-"""ZADM 姓名管理窗口（浅色主题，与主界面保持一致的视觉风格）"""
+﻿# -*- coding: utf-8 -*-
+"""ZADM 名单管理面板（浅色主题，嵌入设置窗口使用）
 
-import json
-import os
+原先独立的“名单管理”窗口已合并进设置界面，这里只保留可复用的面板组件。
+"""
+
 import tkinter as tk
 from tkinter import messagebox
+
+import zadm_config as cfg
 
 # ---------------------------------------------------------------- 主题
 BG = '#f4f8fd'
@@ -194,10 +197,18 @@ class CheckRow:
 
 
 # ---------------------------------------------------------------- 窗口
-class NameManager:
-    def __init__(self, master, json_path):
-        self.master = master
-        self.json_path = json_path
+class NameManagerPanel(tk.Frame):
+    """完整版名单管理面板（嵌入设置窗口使用）
+
+    · 多行输入一次添加多个姓名，重复自动忽略
+    · 列表整行勾选，支持全选 / 批量删除 / 刷新
+    · 任何增删都会立即写回 names.json，并通过 on_change 通知外部
+    """
+
+    def __init__(self, parent, json_path=None, on_change=None):
+        super().__init__(parent, bg=BG)
+        self.json_path = json_path or cfg.NAMES_PATH
+        self.on_change = on_change
         self.names = []
         self.rows = []
         self.alive = True
@@ -208,49 +219,34 @@ class NameManager:
         self.load_names()
         self.create_widgets()
         self.refresh_list()
-        self.master.protocol('WM_DELETE_WINDOW', self.close)
+        self.bind('<Destroy>', self._on_destroy)
         # 打开后光标直接落在输入框，输入完按回车即可添加
-        self.master.after(60, self._focus_input)
+        self.after(60, self._focus_input)
         self.tick()
 
     # ---------------- 数据 ----------------
     def load_names(self):
-        """从 JSON 文件加载名单"""
-        try:
-            with open(self.json_path, 'r', encoding='utf-8') as f:
-                data = json.load(f)
-            self.names = [str(n).strip() for n in data if str(n).strip()]
-        except (FileNotFoundError, json.JSONDecodeError, OSError, TypeError):
-            self.names = []
+        """从 names.json 加载名单（统一走 cfg，保证格式一致）"""
+        names = cfg.load_names()
+        self.names = [str(n).strip() for n in (names or []) if str(n).strip()]
 
     def save_names(self):
-        """将名单保存回 JSON 文件"""
-        try:
-            os.makedirs(os.path.dirname(self.json_path), exist_ok=True)
-            with open(self.json_path, 'w', encoding='utf-8') as f:
-                json.dump(self.names, f, ensure_ascii=False, indent=2)
-        except OSError as e:
-            messagebox.showerror('错误', '保存失败：%s' % e, parent=self.master)
+        """将名单写回 names.json，并通知外部同步"""
+        saved = cfg.save_names(self.names)
+        if saved is None:
+            messagebox.showerror('错误', '保存名单失败，请检查 data 目录权限。',
+                                 parent=self.winfo_toplevel())
+            return False
+        self.names = list(saved)
+        self._notify_change()
+        return True
 
     # ---------------- 界面 ----------------
     def create_widgets(self):
-        self.master.configure(bg=BG)
-        self.master.title('名单管理')
-        self.master.geometry('560x660')
-        self.master.minsize(520, 560)
-
-        header = tk.Frame(self.master, bg=BG)
-        header.pack(fill=tk.X, padx=16, pady=(14, 8))
-        tk.Label(header, text='名单管理', bg=BG, fg=TEXT,
-                 font=('华文中宋', 16, 'bold')).pack(side=tk.LEFT)
-        self.count_label = tk.Label(header, text='', bg=BG, fg=MUTED,
-                                    font=('微软雅黑', 9))
-        self.count_label.pack(side=tk.RIGHT)
-
         # ---- 添加姓名（按钮读取下方输入框，一行一个，可一次多行） ----
-        add_panel = tk.Frame(self.master, bg=PANEL, highlightthickness=1,
+        add_panel = tk.Frame(self, bg=PANEL, highlightthickness=1,
                              highlightbackground=BORDER)
-        add_panel.pack(fill=tk.X, padx=16)
+        add_panel.pack(fill=tk.X)
 
         add_head = tk.Frame(add_panel, bg=PANEL)
         add_head.pack(fill=tk.X, padx=12, pady=(10, 6))
@@ -259,7 +255,7 @@ class NameManager:
         FlatButton(add_head, GREEN, GREEN_HOVER, text='添加姓名',
                    command=self.add_names).pack(side=tk.RIGHT)
 
-        self.text_input = tk.Text(add_panel, height=5, font=('微软雅黑', 11),
+        self.text_input = tk.Text(add_panel, height=4, font=('微软雅黑', 11),
                                   bg=FIELD, fg=TEXT, insertbackground=ACCENT,
                                   relief=tk.FLAT, bd=0, padx=8, pady=6,
                                   highlightthickness=1,
@@ -269,12 +265,15 @@ class NameManager:
         self.text_input.pack(fill=tk.BOTH, expand=True, padx=12, pady=(0, 12))
 
         # ---- 名单列表 ----
-        list_panel = tk.Frame(self.master, bg=BG)
+        list_panel = tk.Frame(self, bg=BG)
         list_panel.pack(fill=tk.BOTH, expand=True, padx=16, pady=(12, 0))
         head = tk.Frame(list_panel, bg=BG)
         head.pack(fill=tk.X)
-        tk.Label(head, text='当前名单（点击行勾选）', bg=BG, fg=MUTED,
+        tk.Label(head, text='当前名单（点击行勾选，增删会立即保存）', bg=BG, fg=MUTED,
                  font=('微软雅黑', 9)).pack(side=tk.LEFT)
+        self.count_label = tk.Label(head, text='', bg=BG, fg=MUTED,
+                                    font=('微软雅黑', 9))
+        self.count_label.pack(side=tk.LEFT, padx=(10, 0))
         self.sel_label = tk.Label(head, text='', bg=BG, fg=MUTED,
                                   font=('微软雅黑', 9))
         self.sel_label.pack(side=tk.RIGHT)
@@ -283,7 +282,7 @@ class NameManager:
                         highlightbackground=BORDER)
         body.pack(fill=tk.BOTH, expand=True, pady=(4, 0))
 
-        self.canvas = tk.Canvas(body, bg=PANEL, highlightthickness=0, bd=0)
+        self.canvas = tk.Canvas(body, height=210, bg=PANEL, highlightthickness=0, bd=0)
         self.scrollbar = tk.Scrollbar(body, orient=tk.VERTICAL,
                                       command=self.canvas.yview)
         self.inner = tk.Frame(self.canvas, bg=PANEL)
@@ -300,7 +299,7 @@ class NameManager:
             self.inner.bind(seq, self._on_wheel)
 
         # ---- 底部操作 ----
-        bottom = tk.Frame(self.master, bg=BG)
+        bottom = tk.Frame(self, bg=BG)
         bottom.pack(fill=tk.X, padx=16, pady=10)
         FlatButton(bottom, RED, RED_HOVER, text='删除选中',
                    command=self.delete_selected).pack(side=tk.LEFT)
@@ -380,7 +379,7 @@ class NameManager:
                 self._refresh_status()
         except tk.TclError:
             return
-        self.master.after(40, self.tick)
+        self.after(40, self.tick)
 
     def _refresh_status(self):
         total = len(self.rows)
@@ -401,10 +400,10 @@ class NameManager:
         self.status_label.configure(text=text, fg=color)
         if self._flash_job is not None:
             try:
-                self.master.after_cancel(self._flash_job)
+                self.after_cancel(self._flash_job)
             except tk.TclError:
                 pass
-        self._flash_job = self.master.after(1800, self._clear_flash)
+        self._flash_job = self.after(1800, self._clear_flash)
 
     def _clear_flash(self):
         self._flash_job = None
@@ -454,69 +453,42 @@ class NameManager:
         """批量删除选中的姓名"""
         selected = [row.name for row in self.rows if row.checked]
         if not selected:
-            messagebox.showinfo('提示', '请至少勾选一个姓名。', parent=self.master)
+            messagebox.showinfo('提示', '请至少勾选一个姓名。', parent=self.winfo_toplevel())
             return
 
         if messagebox.askyesno('确认删除',
                                '确定要删除选中的 %d 个姓名吗？' % len(selected),
-                               parent=self.master):
+                               parent=self.winfo_toplevel()):
             removed = set(selected)
             self.names = [n for n in self.names if n not in removed]
             self.save_names()
             self.refresh_list()
             messagebox.showinfo('完成', '已删除 %d 个姓名。' % len(selected),
-                                parent=self.master)
+                                parent=self.winfo_toplevel())
 
-    def close(self):
+
+    # ---------------- 生命周期 / 对外通知 ----------------
+    def stop(self):
+        """设置窗口关闭时停掉动画循环"""
         self.alive = False
-        try:
-            self.master.destroy()
-        except tk.TclError:
-            pass
-
-
-_manager_window = None
-
-
-def open_name_manager(json_path):
-    """外部调用的接口：弹出姓名管理窗口（已打开时只做置顶）"""
-    global _manager_window
-    if _manager_window is not None:
-        try:
-            if _manager_window.winfo_exists():
-                _manager_window.lift()
-                _manager_window.focus_force()
-                return
-        except tk.TclError:
-            pass
-
-    win = tk.Toplevel()
-    win.configure(bg=BG)
-    win.resizable(True, True)
-    try:
-        win.iconbitmap(os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                                    'data', 'zadm.ico'))
-    except Exception:
-        pass
-
-    NameManager(win, json_path)
-    win.lift()
-    win.focus_force()
-    _manager_window = win
-
-    # 窗口淡入
-    try:
-        steps = 10
-        win.attributes('-alpha', 0.0)
-
-        def fade(i=1):
+        if self._flash_job is not None:
             try:
-                win.attributes('-alpha', min(1.0, i / float(steps)))
+                self.after_cancel(self._flash_job)
             except tk.TclError:
-                return
-            if i < steps:
-                win.after(16, lambda: fade(i + 1))
+                pass
+            self._flash_job = None
 
-        win.after(16, fade)
-    except tk.TclError:
-        pass
+    def _on_destroy(self, event=None):
+        if event is not None and getattr(event, 'widget', None) is not self:
+            return
+        self.stop()
+
+    def _notify_change(self):
+        """增删之后通知外部（设置窗口用它同步主界面）"""
+        if not callable(self.on_change):
+            return
+        try:
+            self.on_change(list(self.names))
+        except Exception as exc:            # noqa: BLE001 - 回调失败不能影响名单保存
+            print('[warn] 名单变更回调失败：%s' % exc)
+

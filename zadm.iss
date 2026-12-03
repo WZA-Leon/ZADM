@@ -3,7 +3,7 @@
 ; Non-commercial use only.
 
 #define MyAppName "ZADM"
-#define MyAppVersion "2.0"
+#define MyAppVersion "2.1"
 #define MyAppPublisher "魏子昂软件工作室"
 #define MyAppURL "https://www.wza-leon.top"
 #define MyAppExeName "main.exe"
@@ -35,7 +35,7 @@ LicenseFile=E:\ZADM\LICENSE
 ; Uncomment the following line to run in non administrative install mode (install for current user only).
 ;PrivilegesRequired=lowest
 PrivilegesRequiredOverridesAllowed=dialog
-OutputBaseFilename=mysetup
+OutputBaseFilename=ZADM_v{#MyAppVersion}_setup
 SolidCompression=yes
 WizardStyle=modern dynamic windows11
 
@@ -46,9 +46,13 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
 
+[Dirs]
+; 必须保证 {app}\data 存在：exe 只认 exe 同级的 data\，目录缺失时设置/历史无处可写
+Name: "{app}\data"
+
 [Files]
 Source: "E:\ZADM\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
-; data 目录必须装到 {app}\data，exe 会按 exe 同级的 data\ 读取名单/设置/历史
+; 注意：DestDir 必须是 "{app}\data"（不能写成 "{app}"），否则 JSON 会散落到安装根目录
 Source: "E:\ZADM\data\*"; DestDir: "{app}\data"; Flags: ignoreversion recursesubdirs createallsubdirs; Excludes: "settings.json,history.json,*.tmp"
 ; NOTE: Don't use "Flags: ignoreversion" on any shared system files.
 
