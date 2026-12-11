@@ -25,8 +25,8 @@ import tkinter as t
 import tkinter.font as tkfont
 
 import code_viewer
-import float_window
 import settings_window
+import zadm_tts
 import tray
 import zadm_config as cfg
 import zadm_theme as themes
@@ -458,8 +458,6 @@ class ZadmApp:
 
         # 托盘 / 浮窗 / 全屏状态：必须在 build_ui 之前就位，供各钩子使用
         self.is_fullscreen = False
-        self.float_win = None
-        self._float_enabled = False
         self._tray = None
         self._tray_job = None
         self._tray_queue = queue.Queue()
@@ -509,11 +507,11 @@ class ZadmApp:
         root.bind('<Return>', self.toggle)
         root.bind('<F11>', self._on_toggle_fullscreen_key)
         root.bind('<Escape>', self._on_escape_key)
+        root.bind('<F10>', self._on_quick_key)
         root.lift()
         # 应用持久化设置：全屏 / 浮窗（失败只告警，不影响启动）
         self.set_fullscreen(bool(self.settings.get('fullscreen', False)),
                             persist=False)
-        self._init_float_window()
         self.tick()
 
     # ---------------- 整体界面（含主题切换） ----------------
@@ -571,13 +569,6 @@ class ZadmApp:
         apply_palette(palette)
         self.build_ui()
         self.update_balance_text()
-        # 浮窗按钮跟随主题换色（浮窗未创建时跳过）
-        win = getattr(self, 'float_win', None)
-        if win is not None:
-            try:
-                win.set_palette(self.palette)
-            except Exception as exc:   # noqa: BLE001 - 换色失败不影响主界面
-                print('[warn] 浮窗换主题失败：%s' % exc)
 
     # ---------------- 数据 ----------------
     def _safe_count(self, value):
@@ -1142,6 +1133,30 @@ class ZadmApp:
         except t.TclError:
             pass
 
+        self._announce(winners)
+
+    def _announce(self, winners):
+        """按设置用系统 TTS 朗读抽奖结果（失败只告警）"""
+        if not bool(self.settings.get('tts_enabled', False)):
+            return
+        names = [str(n) for n in (winners or []) if str(n).strip()]
+        if not names:
+            return
+        if len(names) == 1:
+            text = '恭喜 %s 被抽中' % names[0]
+        else:
+            text = '本轮抽中 %s' % '、'.join(names)
+        try:
+            started = zadm_tts.speak(
+                text,
+                voice=self.settings.get('tts_voice') or None,
+                volume=self.settings.get('tts_volume', 100),
+                rate=self.settings.get('tts_rate', 0))
+            if not started:
+                print('[warn] 语音播报未启动（系统 TTS 不可用）')
+        except Exception as exc:           # noqa: BLE001 - 播报失败不影响抽奖
+            print('[warn] 语音播报失败：%s' % exc)
+
     def to_idle(self):
         self.state = 'idle'
         self.name_color = ACCENT_SOFT
@@ -1246,10 +1261,6 @@ class ZadmApp:
         want_full = bool(self.settings.get('fullscreen', False))
         if want_full != bool(self.is_fullscreen):
             self.set_fullscreen(want_full, persist=False)
-        # ③ 桌面浮窗
-        want_float = bool(self.settings.get('float_window', True))
-        if want_float != bool(self._float_enabled):
-            self.set_float_window(want_float, persist=False)
         # ④ 关闭最小化到托盘：关闭时立刻停掉托盘线程，避免残留图标
         if not bool(self.settings.get('minimize_to_tray', True)):
             self._stop_tray()
@@ -1370,6 +1381,11 @@ class ZadmApp:
             return 'break'
         return None
 
+    def _on_quick_key(self, event=None):
+        """F10：打开无边框快捷抽签浮层"""
+        self.enter_quick_draw()
+        return 'break'
+
     # ---------------- 托盘 ----------------
     def _tray_post(self, action):
         """任意线程都可以调用：把动作塞进队列，由 Tk 线程执行"""
@@ -1382,7 +1398,7 @@ class ZadmApp:
         """托盘菜单：文字为 None 时 tray.py 渲染分隔线"""
         return [
             ('显示主窗口', lambda: self._tray_post('show')),
-            ('显示/隐藏浮窗', lambda: self._tray_post('float')),
+            ('快捷抽签（无边框）', lambda: self._tray_post('quick')),
             ('打开设置', lambda: self._tray_post('settings')),
             (None, None),
             ('退出程序', lambda: self._tray_post('quit')),
@@ -1443,8 +1459,8 @@ class ZadmApp:
     def _handle_tray_action(self, action):
         if action == 'show':
             self.show_main_window()
-        elif action == 'float':
-            self.set_float_window(not self._float_enabled)
+        elif action == 'quick':
+            self.enter_quick_draw()
         elif action == 'settings':
             self.show_main_window()
             self.open_settings()
@@ -1474,36 +1490,6 @@ class ZadmApp:
     def quit_app(self):
         """托盘菜单“退出程序”= 彻底退出"""
         self.close()
-
-    # ---------------- 桌面浮窗 ----------------
-    def _init_float_window(self):
-        """启动后按设置创建浮窗（防御式，失败只告警）"""
-        if not bool(self.settings.get('float_window', True)):
-            self._float_enabled = False
-            return False
-        return self.set_float_window(True, persist=False)
-
-    def _create_float_window(self):
-        if self.float_win is not None:
-            return self.float_win
-        try:
-            win = float_window.FloatButton(
-                self.root,
-                palette=self.palette,
-                glyph='点',
-                icon_path=ICON_PATH,
-                on_command=self._float_on_click,
-                on_menu=self._float_show_menu)
-            win.place_default()
-        except Exception as exc:       # noqa: BLE001 - 浮窗失败不能拖垮主程序
-            print('[warn] 桌面浮窗不可用：%s' % exc)
-            return None
-        self.float_win = win
-        return win
-
-    def _float_on_click(self):
-        """左键单击浮窗按钮：打开快捷点名浮层"""
-        self.enter_quick_draw()
 
     # ---------------- 快捷点名浮层（无边框 / 无按钮 / 半透明 / 自动关闭） ----------------
     def enter_quick_draw(self):
@@ -1610,85 +1596,6 @@ class ZadmApp:
         except t.TclError:
             return False
 
-    def _float_menu_items(self):
-        """浮窗右键菜单项：文字为 None 时渲染分隔线"""
-        return [
-            ('显示主窗口', self.show_main_window),
-            ('开始 / 停止点名', self.toggle),
-            ('打开设置', self.open_settings),
-            ('名单管理', self.open_manager),
-            (None, None),
-            ('隐藏浮窗', lambda: self.set_float_window(False)),
-            ('退出程序', self.quit_app),
-        ]
-
-    def _float_show_menu(self, x_root, y_root):
-        """在鼠标位置弹出浮窗右键菜单"""
-        menu = t.Menu(self.root, tearoff=0)
-        try:
-            for label, command in self._float_menu_items():
-                if label is None:
-                    menu.add_separator()
-                else:
-                    menu.add_command(label=label, command=command)
-            menu.tk_popup(int(x_root), int(y_root))
-        except t.TclError:
-            pass
-        finally:
-            try:
-                menu.grab_release()
-            except t.TclError:
-                pass
-
-    def _after_on_main(self, func):
-        """把回调调度到 Tk 线程执行（浮窗回调可能来自任意上下文）"""
-        try:
-            self.root.after(0, func)
-        except t.TclError:
-            pass
-
-    def set_float_window(self, flag, persist=True):
-        """显示/隐藏桌面浮窗；persist=True 时写入 settings.json"""
-        flag = bool(flag)
-        if flag:
-            win = self._create_float_window()
-            if win is None:
-                self._float_enabled = False
-                self.settings['float_window'] = False
-                if persist:
-                    self._save_settings(float_window=False)
-                return False
-            try:
-                win.show()
-            except Exception as exc:   # noqa: BLE001
-                print('[warn] 显示浮窗失败：%s' % exc)
-                self._float_enabled = False
-                return False
-            self._float_enabled = True
-        else:
-            self._float_enabled = False
-            if self.float_win is not None:
-                try:
-                    self.float_win.hide()
-                except Exception:      # noqa: BLE001
-                    pass
-            self.set_hint('浮窗已隐藏，可从托盘菜单重新打开')
-        self.settings['float_window'] = flag
-        if persist:
-            self._save_settings(float_window=flag)
-        return self._float_enabled
-
-    def _destroy_float_window(self):
-        win = self.float_win
-        self.float_win = None
-        self._float_enabled = False
-        if win is None:
-            return
-        try:
-            win.destroy()
-        except Exception:              # noqa: BLE001
-            pass
-
     def _save_settings(self, **updates):
         """统一保存设置：优先用 cfg.update_settings，退回 save_settings"""
         for key, value in updates.items():
@@ -1756,8 +1663,8 @@ class ZadmApp:
         self.cancel_job('roll_job')
         self.cancel_job('slow_job')
         self.cancel_job('_tray_job')
-        # 先收掉浮窗和托盘，避免留下置顶小窗 / 托盘残留图标与后台线程
-        self._destroy_float_window()
+        # 先收掉托盘与语音，避免残留图标 / 后台线程
+        zadm_tts.stop()
         self._stop_tray()
         try:
             self.root.destroy()

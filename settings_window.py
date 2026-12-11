@@ -1,4 +1,4 @@
-# -*- coding: utf-8 -*-
+﻿# -*- coding: utf-8 -*-
 """ZADM 设置窗口
 
 · 入口密码：由用户自行设置（首次打开时设置，之后每次进入需输入）
@@ -8,10 +8,11 @@
 """
 
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 
 import name_manager
 import zadm_config as cfg
+import zadm_tts
 import zadm_theme as themes
 
 # ---------------------------------------------------------------- 主题（与名单管理窗口一致）
@@ -937,12 +938,53 @@ class SettingsWindow:
         self.var_minimize_tray = tk.BooleanVar(
             value=bool(self.settings.get('minimize_to_tray', True)))
         self._check(win_card, '关闭窗口时最小化到系统托盘（托盘菜单里可真正退出）',
-                    self.var_minimize_tray).pack(fill=tk.X, pady=(0, 6))
+                    self.var_minimize_tray).pack(fill=tk.X, pady=(0, 12))
 
-        self.var_float_window = tk.BooleanVar(
-            value=bool(self.settings.get('float_window', True)))
-        self._check(win_card, '显示桌面浮窗按钮（48×48，左键打开快捷点名）',
-                    self.var_float_window).pack(fill=tk.X, pady=(0, 12))
+        # 语音播报（系统 TTS）
+        tts_card = self._panel(
+            frame, '语音播报（系统 TTS）',
+            '开启后每次抽出结果会用系统语音朗读；音色来自 Windows 已安装的语音包。')
+        self.var_tts = tk.BooleanVar(
+            value=bool(self.settings.get('tts_enabled', False)))
+        self._check(tts_card, '朗读抽奖结果（例如「恭喜 张三 被抽中」）',
+                    self.var_tts).pack(fill=tk.X, pady=(2, 8))
+
+        voice_row = tk.Frame(tts_card, bg=PANEL)
+        voice_row.pack(fill=tk.X, padx=14, pady=(0, 8))
+        tk.Label(voice_row, text='朗读人物', bg=PANEL, fg=TEXT,
+                 font=BODY_FONT, width=10, anchor=tk.W).pack(side=tk.LEFT)
+        names = zadm_tts.voices()
+        self.voice_options = ['系统默认'] + names
+        self.var_tts_voice = tk.StringVar(
+            value=self.settings.get('tts_voice') or '系统默认')
+        self.voice_box = ttk.Combobox(voice_row, textvariable=self.var_tts_voice,
+                                      values=self.voice_options, state='readonly',
+                                      width=32)
+        self.voice_box.pack(side=tk.LEFT, padx=(6, 8))
+        self.tts_test_btn = FlatButton(voice_row, ACCENT, ACCENT_DARK, text='试听',
+                                       width=6, command=self._test_tts)
+        self.tts_test_btn.pack(side=tk.LEFT)
+
+        tk.Label(tts_card, text='音量', bg=PANEL, fg=TEXT,
+                 font=BODY_FONT).pack(anchor=tk.W, padx=14, pady=(2, 0))
+        self.var_tts_volume = tk.IntVar(
+            value=int(self.settings.get('tts_volume', 100) or 100))
+        self._slider(tts_card, self.var_tts_volume, 0, 100, '%')
+
+        tk.Label(tts_card, text='语速', bg=PANEL, fg=TEXT,
+                 font=BODY_FONT).pack(anchor=tk.W, padx=14, pady=(2, 0))
+        self.var_tts_rate = tk.IntVar(
+            value=int(self.settings.get('tts_rate', 0) or 0))
+        self._slider(tts_card, self.var_tts_rate, -10, 10, '（-10 最慢，10 最快）')
+
+        if not names:
+            tk.Label(tts_card, text='当前系统没有可用的语音包，语音播报不可用。',
+                     bg=PANEL, fg=RED, font=SMALL_FONT).pack(anchor=tk.W,
+                                                             padx=14, pady=(0, 10))
+            try:
+                self.tts_test_btn.configure(state='disabled')
+            except tk.TclError:
+                pass
 
         card = self._panel(frame, '界面主题',
                            '点击“使用”立即切换主题；如果正在抽选，会在下一轮开始时生效。')
@@ -974,6 +1016,16 @@ class SettingsWindow:
             self.theme_rows[theme['id']] = (row, btn)
         self._refresh_theme_buttons()
         return frame
+
+    def _test_tts(self):
+        """用当前界面设置试听一句"""
+        voice = self.var_tts_voice.get()
+        started = zadm_tts.speak(
+            '恭喜 张三 被抽中',
+            voice=None if voice in ('', '系统默认') else voice,
+            volume=self.var_tts_volume.get(),
+            rate=self.var_tts_rate.get())
+        self._tip('正在试听…' if started else '试听失败：系统 TTS 不可用')
 
     def _clamp_name_font(self, value):
         """把点名字号夹到配置允许的区间"""
@@ -1131,8 +1183,7 @@ class SettingsWindow:
         except (tk.TclError, ValueError, AttributeError):
             pass
         for key, var_name in (('fullscreen', 'var_fullscreen'),
-                              ('minimize_to_tray', 'var_minimize_tray'),
-                              ('float_window', 'var_float_window')):
+                              ('minimize_to_tray', 'var_minimize_tray')):
             var = getattr(self, var_name, None)
             if var is None:
                 continue
@@ -1140,6 +1191,16 @@ class SettingsWindow:
                 self.settings[key] = bool(var.get())
             except (tk.TclError, ValueError):
                 pass
+
+        # 语音播报（系统 TTS）
+        try:
+            self.settings['tts_enabled'] = bool(self.var_tts.get())
+            voice = self.var_tts_voice.get()
+            self.settings['tts_voice'] = '' if voice in ('', '系统默认') else voice
+            self.settings['tts_volume'] = max(0, min(100, int(self.var_tts_volume.get())))
+            self.settings['tts_rate'] = max(-10, min(10, int(self.var_tts_rate.get())))
+        except (tk.TclError, ValueError, AttributeError):
+            pass
 
     def save_and_apply(self, notify=False):
         self.collect()

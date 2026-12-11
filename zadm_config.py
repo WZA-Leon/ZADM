@@ -65,7 +65,10 @@ DEFAULT_SETTINGS = {
     'name_font_size': 64,     # 点名区域姓名字号（主界面会按格子大小自动收敛）
     'fullscreen': False,      # 启动时是否全屏
     'minimize_to_tray': True,  # 关闭窗口时最小化到系统托盘而非退出
-    'float_window': True,     # 是否显示桌面浮窗
+    'tts_enabled': False,     # 是否用系统 TTS 朗读抽奖结果
+    'tts_voice': '',          # 朗读音色（空 = 系统默认）
+    'tts_volume': 100,        # 音量 0 ~ 100
+    'tts_rate': 0,            # 语速 -10 ~ 10
 }
 
 
@@ -176,7 +179,10 @@ def _normalize_settings(raw):
                                 MIN_NAME_FONT, MAX_NAME_FONT, 64)
     s['fullscreen'] = bool(raw.get('fullscreen', False))
     s['minimize_to_tray'] = bool(raw.get('minimize_to_tray', True))
-    s['float_window'] = bool(raw.get('float_window', True))
+    s['tts_enabled'] = bool(raw.get('tts_enabled', False))
+    s['tts_voice'] = str(raw.get('tts_voice') or '')
+    s['tts_volume'] = clamp(raw.get('tts_volume', 100), 0, 100, 100)
+    s['tts_rate'] = clamp(raw.get('tts_rate', 0), -10, 10, 0)
     probs = {}
     manual = raw.get('manual_probs')
     if isinstance(manual, dict):

@@ -3,7 +3,7 @@
 ; Non-commercial use only.
 
 #define MyAppName "ZADM"
-#define MyAppVersion "2.2"
+#define MyAppVersion "2.3"
 #define MyAppPublisher "魏子昂软件工作室"
 #define MyAppURL "https://www.wza-leon.top"
 #define MyAppExeName "main.exe"
