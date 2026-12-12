@@ -485,7 +485,7 @@ class ZadmApp:
             self.settings.get('name_font_size', 64))
         self.name_size = self.name_pref_size
 
-        root.title('ZADM 2.1.0 · 随机点名')
+        root.title('ZADM 2.5 · 随机点名')
         root.geometry('%dx%d' % (W, H))
         root.resizable(False, False)
         root.configure(bg=BG_TOP)
