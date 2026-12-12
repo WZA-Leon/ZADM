@@ -26,6 +26,7 @@ import tkinter.font as tkfont
 
 import code_viewer
 import settings_window
+import zadm_bibibobo
 import zadm_tts
 import tray
 import zadm_config as cfg
@@ -1136,8 +1137,9 @@ class ZadmApp:
         self._announce(winners)
 
     def _announce(self, winners):
-        """按设置用系统 TTS 朗读抽奖结果（失败只告警）"""
-        if not bool(self.settings.get('tts_enabled', False)):
+        """按设置朗读抽奖结果：系统 TTS 或 bibibobo 小人声（失败只告警）"""
+        engine = str(self.settings.get('tts_engine') or 'off')
+        if engine not in ('system', 'bibibobo'):
             return
         names = [str(n) for n in (winners or []) if str(n).strip()]
         if not names:
@@ -1146,16 +1148,23 @@ class ZadmApp:
             text = '恭喜 %s 被抽中' % names[0]
         else:
             text = '本轮抽中 %s' % '、'.join(names)
+        volume = self.settings.get('tts_volume', 100)
         try:
-            started = zadm_tts.speak(
-                text,
-                voice=self.settings.get('tts_voice') or None,
-                volume=self.settings.get('tts_volume', 100),
-                rate=self.settings.get('tts_rate', 0))
+            if engine == 'bibibobo':
+                started = zadm_bibibobo.speak(
+                    text,
+                    voice=self.settings.get('tts_character') or 'fish',
+                    volume=volume)
+            else:
+                started = zadm_tts.speak(
+                    text,
+                    voice=self.settings.get('tts_voice') or None,
+                    volume=volume,
+                    rate=self.settings.get('tts_rate', 0))
             if not started:
-                print('[warn] 语音播报未启动（系统 TTS 不可用）')
+                print('[warn] 朗读未启动（%s 不可用）' % engine)
         except Exception as exc:           # noqa: BLE001 - 播报失败不影响抽奖
-            print('[warn] 语音播报失败：%s' % exc)
+            print('[warn] 朗读失败：%s' % exc)
 
     def to_idle(self):
         self.state = 'idle'
@@ -1665,6 +1674,7 @@ class ZadmApp:
         self.cancel_job('_tray_job')
         # 先收掉托盘与语音，避免残留图标 / 后台线程
         zadm_tts.stop()
+        zadm_bibibobo.stop()
         self._stop_tray()
         try:
             self.root.destroy()

@@ -65,10 +65,11 @@ DEFAULT_SETTINGS = {
     'name_font_size': 64,     # 点名区域姓名字号（主界面会按格子大小自动收敛）
     'fullscreen': False,      # 启动时是否全屏
     'minimize_to_tray': True,  # 关闭窗口时最小化到系统托盘而非退出
-    'tts_enabled': False,     # 是否用系统 TTS 朗读抽奖结果
-    'tts_voice': '',          # 朗读音色（空 = 系统默认）
+    'tts_engine': 'off',      # 朗读引擎：off / system（系统 TTS）/ bibibobo（小人声）
+    'tts_voice': '',          # 系统 TTS 音色（空 = 系统默认）
+    'tts_character': 'fish',  # 小人声声线：fish / lumo
     'tts_volume': 100,        # 音量 0 ~ 100
-    'tts_rate': 0,            # 语速 -10 ~ 10
+    'tts_rate': 0,            # 系统 TTS 语速 -10 ~ 10
 }
 
 
@@ -179,8 +180,11 @@ def _normalize_settings(raw):
                                 MIN_NAME_FONT, MAX_NAME_FONT, 64)
     s['fullscreen'] = bool(raw.get('fullscreen', False))
     s['minimize_to_tray'] = bool(raw.get('minimize_to_tray', True))
-    s['tts_enabled'] = bool(raw.get('tts_enabled', False))
+    engine = str(raw.get('tts_engine') or 'off').strip().lower()
+    s['tts_engine'] = engine if engine in ('off', 'system', 'bibibobo') else 'off'
     s['tts_voice'] = str(raw.get('tts_voice') or '')
+    character = str(raw.get('tts_character') or 'fish').strip().lower()
+    s['tts_character'] = character if character in ('fish', 'lumo') else 'fish'
     s['tts_volume'] = clamp(raw.get('tts_volume', 100), 0, 100, 100)
     s['tts_rate'] = clamp(raw.get('tts_rate', 0), -10, 10, 0)
     probs = {}
